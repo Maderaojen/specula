@@ -102,7 +102,18 @@ func readExif(ctx context.Context, path string) (exifData, error) {
 		return exifData{}, err
 	}
 	defer fh.Close()
-	x, err := exif.Decode(fh)
+	size, err := fh.Size()
+	if err != nil {
+		return exifData{}, err
+	}
+	part, err := exifPart(fh, size)
+	if err != nil {
+		return exifData{}, err
+	}
+	if err := checkExif(part); err != nil {
+		return exifData{}, err
+	}
+	x, err := exif.Decode(part)
 	if err != nil {
 		return exifData{}, err
 	}

@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"os"
 	"os/exec"
 	"runtime"
@@ -134,5 +136,54 @@ func TestPSDSizes(t *testing.T) {
 		"packbits.psb": psdOf(2, 3, 1, 100, 8, 3, none, none, uint64(0), uint16(1), bytes.Repeat([]byte{255}, 1200)),
 	} {
 		bounded(t, name, data, 200)
+	}
+}
+
+// jpegWith is a small JPEG with a TIFF structure as its EXIF data.
+func jpegWith(t *testing.T, tiff []byte) []byte {
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, 8, 4)), nil); err != nil {
+		t.Fatal(err)
+	}
+	app := append([]byte("Exif\x00\x00"), tiff...)
+	head := binary.BigEndian.AppendUint16([]byte{0xFF, 0xD8, 0xFF, 0xE1}, uint16(len(app)+2))
+	return append(append(head, app...), b.Bytes()[2:]...)
+}
+
+// tiffDir is a TIFF directory of tags (id, type, count, value or offset),
+// and where the next directory is.
+func tiffDir(next uint32, tags ...[4]uint32) []byte {
+	b := binary.LittleEndian.AppendUint16(nil, uint16(len(tags)))
+	for _, tag := range tags {
+		b = binary.LittleEndian.AppendUint16(b, uint16(tag[0]))
+		b = binary.LittleEndian.AppendUint16(b, uint16(tag[1]))
+		b = binary.LittleEndian.AppendUint32(b, tag[2])
+		b = binary.LittleEndian.AppendUint32(b, tag[3])
+	}
+	return binary.LittleEndian.AppendUint32(b, next)
+}
+
+func TestExifSizes(t *testing.T) {
+	head := "II*\x00\x08\x00\x00\x00"
+	turn := [4]uint32{0x112, 3, 1, 6}
+	// Two directories that each name the other as the next.
+	loop := head + string(tiffDir(26, turn)) + string(tiffDir(8, turn))
+	// A count whose size is 4 bytes once multiplied in 32 bits.
+	count := head + string(tiffDir(0, [4]uint32{0x112, 4, 1<<30 + 1, 0}))
+	// Many values, all of them the same 60 KB.
+	var tags [][4]uint32
+	for range 4000 {
+		tags = append(tags, [4]uint32{0x112, 1, 60000, 0})
+	}
+	same := append([]byte(head), tiffDir(0, tags...)...)
+	same = append(same, make([]byte, 65000-len(same))...)
+	for name, tiff := range map[string][]byte{"loop.jpg": []byte(loop), "count.jpg": []byte(count), "same.jpg": same} {
+		if out := bounded(t, name, jpegWith(t, tiff), 200); !strings.Contains(out, "kind 1") {
+			t.Errorf("%s is not shown: %s", name, out)
+		}
+	}
+	r := open(t, write(t, "turned.jpg", jpegWith(t, []byte(head+string(tiffDir(0, turn))))))
+	if r.Kind != KindImage || r.Image.Bounds().Dx() != 4 {
+		t.Errorf("a photo taken sideways is not turned: %+v", r)
 	}
 }
