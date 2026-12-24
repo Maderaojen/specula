@@ -77,7 +77,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// Without apt-get there is nothing to press: the screen only names what is
+// Where nothing can install it there is nothing to press: the screen only names what is
 // missing, and "i" shows the file's facts.
 func TestMissingWithoutPackageManager(t *testing.T) {
 	setCanInstall(t, false)
@@ -88,7 +88,7 @@ func TestMissingWithoutPackageManager(t *testing.T) {
 	if !strings.Contains(v, "預覽PDF需要 pdftotext、pdfinfo，這台還沒裝。") {
 		t.Errorf("the missing programs are not named:\n%s", v)
 	}
-	if strings.Contains(v, "安裝") || strings.Contains(v, "poppler-utils") || m.btnY != 0 {
+	if strings.Contains(v, "安裝") || strings.Contains(v, "poppler-utils") {
 		t.Errorf("an install button is offered:\n%s", v)
 	}
 	if cmd := m.key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")}); cmd != nil || m.showInfo {
@@ -97,9 +97,9 @@ func TestMissingWithoutPackageManager(t *testing.T) {
 }
 
 func setCanInstall(t *testing.T, can bool) {
-	old := canInstall
-	canInstall = func() bool { return can }
-	t.Cleanup(func() { canInstall = old })
+	old := installable
+	installable = func(pkgs []string) ([]string, bool) { return pkgs, can }
+	t.Cleanup(func() { installable = old })
 }
 
 func TestImageVar(t *testing.T) {
@@ -110,14 +110,71 @@ func TestImageVar(t *testing.T) {
 	}
 }
 
-func TestMissingShowsButton(t *testing.T) {
+// Opening a file that needs a program asks at once whether to install it.
+func TestMissingAsksToInstall(t *testing.T) {
 	setCanInstall(t, true)
-	m := &Model{w: 80, h: 20}
-	m.Update(loadedMsg{res: preview.Result{Kind: preview.KindMissing, Format: "PDF",
-		Deps: []preview.Dep{{Program: "pdftotext", Package: "poppler-utils"}}}})
-	v := m.View()
-	if !strings.Contains(v, "安裝 poppler-utils") || m.btnY == 0 {
-		t.Errorf("no install button (row %d):\n%s", m.btnY, v)
+	open := func() *Model {
+		m := &Model{w: 80, h: 20, opt: Options{App: "demo", DryRun: true}}
+		m.Update(loadedMsg{res: preview.Result{Kind: preview.KindMissing, Format: "PDF",
+			Deps: []preview.Dep{{Program: "pdftotext", Package: "poppler-utils"}}}})
+		return m
+	}
+	key := func(k tea.KeyType) tea.KeyMsg { return tea.KeyMsg{Type: k} }
+	closes := func(cmd tea.Cmd) bool {
+		if cmd == nil {
+			return false
+		}
+		_, ok := cmd().(CloseMsg)
+		return ok
+	}
+
+	m := open()
+	v := ansi.Strip(m.View())
+	for _, want := range []string{"需要安裝 poppler-utils 才能預覽，要現在安裝嗎？", "安裝 poppler-utils", "暫時不要"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("%q is not on the screen:\n%s", want, v)
+		}
+	}
+	click := func(label string) tea.Cmd {
+		m := open()
+		for y, l := range strings.Split(ansi.Strip(m.View()), "\n") {
+			if before, _, ok := strings.Cut(l, label); ok {
+				_, cmd := m.Update(tea.MouseMsg{X: ansi.StringWidth(before) + 1, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+				if label == "［ 安裝" && !strings.Contains(m.flash, "poppler-utils") {
+					t.Error("clicking the button does not install")
+				}
+				return cmd
+			}
+		}
+		t.Errorf("no %q", label)
+		return nil
+	}
+	click("［ 安裝")
+	if !closes(click("暫時不要")) {
+		t.Error("clicking not now does not go back")
+	}
+	if cmd := m.key(key(tea.KeyEnter)); closes(cmd) || !strings.Contains(m.flash, "poppler-utils") {
+		t.Errorf("enter does not install: %q", m.flash)
+	}
+	m = open()
+	m.key(key(tea.KeyRight))
+	if cmd := m.key(key(tea.KeyEnter)); !closes(cmd) || m.flash != "" {
+		t.Error("not now does not go back")
+	}
+	if !closes(open().key(key(tea.KeyEsc))) {
+		t.Error("esc does not go back")
+	}
+
+	// A narrow window keeps the whole question.
+	m = open()
+	m.w, m.h = 30, 16
+	for _, l := range strings.Split(m.View(), "\n") {
+		if ansi.StringWidth(l) > 30 {
+			t.Errorf("too wide: %q", ansi.Strip(l))
+		}
+	}
+	if v := ansi.Strip(m.View()); !strings.Contains(v, "暫時不要") {
+		t.Errorf("cut off:\n%s", v)
 	}
 }
 

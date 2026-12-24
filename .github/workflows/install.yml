@@ -1,0 +1,29 @@
+# Installs a missing program for real, on machines GitHub throws away. Only
+# when the installer changes; not a required check, because it depends on the
+# package servers.
+name: Install
+on:
+  pull_request:
+    branches: [main]
+    paths: ['deps/**', '.github/workflows/install.yml']
+permissions:
+  contents: read
+jobs:
+  install:
+    name: install on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: '1.26.12'
+      - run: go test -v -run TestRealInstall ./deps
+        env:
+          SPECULA_REAL_INSTALL: '1'

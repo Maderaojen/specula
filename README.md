@@ -1,8 +1,23 @@
 # specula
 
-Look at files in a terminal, as Go packages: turn a file into text or a
-picture, page through it, browse folders, or preview what is selected in a
-panel beside a list. Linux, macOS and Windows.
+Look at files in a terminal: text, pictures, PDF, Office documents, archives
+and more. Linux, macOS and Windows.
+
+```sh
+go install github.com/Maderaojen/specula@latest
+
+specula              # browse this folder
+specula photos       # browse a folder
+specula report.pdf   # show one file
+```
+
+Some formats need another program. Open such a file and specula asks whether to
+install it.
+
+## In your own program
+
+The same as Go packages: turn a file into text or a picture, page through it,
+browse folders, or preview what is selected in a panel beside a list.
 
 Two tools use it: [instrumenta](https://github.com/Maderaojen/instrumenta)
 (host tools: USB drives, a file viewer) and
@@ -20,7 +35,7 @@ go get github.com/Maderaojen/specula@latest
 | [`preview`](preview) | A file's content as lines of text, an image, or facts about it. No screen |
 | [`termimg`](termimg) | A picture as terminal output: iTerm2, kitty, or half blocks (▀) |
 | [`ui`](ui) | Colours, text widths that count Chinese correctly, a paged list, key hints, a progress bar |
-| [`deps`](deps) | Finds outside programs, and installs missing ones with apt-get |
+| [`deps`](deps) | Finds outside programs, and installs missing ones |
 | [`locale`](locale) | The language of all of the above: English (default) or Traditional Chinese |
 
 ```go
@@ -48,8 +63,9 @@ m := browse.New(dir, "Downloads", view.Options{App: "mytool"}, width, height)
 | zip, tar, tar.gz | What is inside | — |
 | Anything else | The first 512 bytes in hexadecimal | — |
 
-Where apt-get is available, the pager offers to install a missing program.
-Elsewhere it says which one is missing.
+A missing program is installed with apt-get, dnf, pacman, Homebrew or winget,
+after asking. Where none of them has it (HEIC and .doc on Windows), specula
+says what is missing. On a Mac, .doc needs nothing extra.
 
 How it is put together, and how to add a format: [docs/design.md](docs/design.md).
 
