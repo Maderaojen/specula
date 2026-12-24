@@ -39,18 +39,26 @@ func (s *source) ReadAt(p []byte, off int64) (int, error) {
 func (s *source) Seek(off int64, whence int) (int64, error) { return s.fh.Seek(off, whence) }
 func (s *source) Close() error                              { return s.fh.Close() }
 
+func (s *source) Size() (int64, error) {
+	fi, err := s.fh.Stat()
+	if err != nil {
+		return 0, err
+	}
+	return fi.Size(), nil
+}
+
 // openZip opens a zip archive; close the source when done with it.
 func openZip(ctx context.Context, path string) (*zip.Reader, *source, error) {
 	src, err := openSource(ctx, path)
 	if err != nil {
 		return nil, nil, err
 	}
-	fi, err := src.fh.Stat()
+	size, err := src.Size()
 	if err != nil {
 		src.Close()
 		return nil, nil, err
 	}
-	zr, err := zip.NewReader(src, fi.Size())
+	zr, err := zip.NewReader(src, size)
 	if err != nil {
 		src.Close()
 		return nil, nil, err

@@ -1,7 +1,9 @@
 package preview
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -110,4 +112,27 @@ func TestManySlides(t *testing.T) {
 func TestDeepJSON(t *testing.T) {
 	const deep = 9000
 	bounded(t, "deep.json", []byte(strings.Repeat("[", deep)+strings.Repeat("1,", 1<<19)+"1"+strings.Repeat("]", deep)), 400)
+}
+
+// psdOf is a Photoshop file: the header, then the sections as they are given.
+func psdOf(version, channels uint16, w, h uint32, depth, mode uint16, sections ...any) []byte {
+	var b bytes.Buffer
+	b.WriteString("8BPS")
+	for _, v := range append([]any{version, [6]byte{}, channels, h, w, depth, mode}, sections...) {
+		binary.Write(&b, binary.BigEndian, v)
+	}
+	return b.Bytes()
+}
+
+func TestPSDSizes(t *testing.T) {
+	none := uint32(0)
+	for name, data := range map[string][]byte{
+		"colours.psd":  psdOf(1, 3, 1, 1, 8, 3, uint32(1<<32-1)),
+		"resource.psd": psdOf(1, 3, 1, 1, 8, 3, none, uint32(100), []byte("8BIM\x04\x04\x00\x00"), uint32(1<<32-1)),
+		"layers.psb":   psdOf(2, 3, 1, 1, 8, 3, none, none, uint64(100), uint64(0), none, []byte("8BIMLMsk"), uint64(1<<46), [100]byte{}),
+		"channels.psd": psdOf(1, 56, 10000, 10000, 32, 3, none, none, none, uint16(0)),
+		"packbits.psb": psdOf(2, 3, 1, 100, 8, 3, none, none, uint64(0), uint16(1), bytes.Repeat([]byte{255}, 1200)),
+	} {
+		bounded(t, name, data, 200)
+	}
 }

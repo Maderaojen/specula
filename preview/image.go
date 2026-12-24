@@ -212,18 +212,30 @@ func (psdPreviewer) Preview(ctx context.Context, f File, lim Limits) (Result, er
 			return Result{}, msg.Errorf("preview.image_too_large", pw, ph)
 		}
 	}
-	// Layers are skipped: only the composite image is needed.
-	img, _, err := psd.Decode(fh, &psd.DecodeOptions{SkipLayerImage: true})
+	size, err := fh.Size()
+	if err != nil {
+		return Result{}, err
+	}
+	// No other kind of picture takes more than 8 bytes a pixel.
+	merged, err := mergedPSD(fh, size, 8*int64(lim.ImagePixels))
+	if err != nil {
+		return Result{}, err
+	}
+	img, _, err := psd.Decode(merged, nil)
 	if err != nil {
 		return Result{}, err
 	}
 	b := img.Picker.Bounds()
+	info := []string{fact("info.dimensions", fmt.Sprintf("%d × %d", b.Dx(), b.Dy()))}
+	if n, err := psdLayers(fh, size); err == nil {
+		info = append(info, fact("info.layers", strconv.Itoa(n)))
+	}
 	return Result{
 		Kind:   KindImage,
 		Format: msg.T("preview.psd"),
 		Image:  Fit(img.Picker, lim.ImageEdge),
 		Note:   msg.T("preview.psd_note"),
-		Info:   []string{fact("info.dimensions", fmt.Sprintf("%d × %d", b.Dx(), b.Dy())), fact("info.layers", strconv.Itoa(len(img.Layer)))},
+		Info:   info,
 	}, nil
 }
 
