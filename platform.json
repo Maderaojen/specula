@@ -2,12 +2,49 @@
   "format": "platform-project/1",
   "id": "specula",
   "branch": "main",
+  "build": {
+    "specula": {
+      "runs_with": [
+        "go",
+        "shell"
+      ],
+      "needs": [],
+      "run": "mkdir -p .release/bin && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags \"-s -w\" -o .release/bin/specula .",
+      "outputs": [
+        ".release/bin"
+      ],
+      "timeout": 600,
+      "retry_safe": true,
+      "env": {
+        "go": "1.26.12"
+      }
+    }
+  },
+  "run": {
+    "specula": {
+      "kind": "command",
+      "from": "specula",
+      "path": ".release/bin/specula"
+    }
+  },
+  "health": {
+    "specula": {
+      "command": "specula/.release/bin/specula --version >/dev/null",
+      "seconds": 30
+    }
+  },
   "test": {
     "go": {
-      "runs_with": ["go"],
+      "runs_with": [
+        "go"
+      ],
       "needs": [],
-      "env": {"go": "1.26.12"},
-      "tiers": ["pr"],
+      "env": {
+        "go": "1.26.12"
+      },
+      "tiers": [
+        "pr"
+      ],
       "run": "scripts/check.sh",
       "retry_safe": true
     }

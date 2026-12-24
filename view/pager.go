@@ -7,6 +7,7 @@ package view
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -45,11 +46,16 @@ func (o Options) imageVar() string {
 	}, strings.ToUpper(o.App)) + "_IMAGE"
 }
 
-// canInstall is deps.CanInstall; tests replace it.
-var canInstall = deps.CanInstall
+// installable is deps.Installable; tests replace it.
+var installable = deps.Installable
 
 // CloseMsg tells the parent the pager is done.
 type CloseMsg struct{}
+
+// PictureReadyMsg says that the program a picture needed is installed now, so
+// NewGallery can show it. A parent that ignores it keeps the pager, with the
+// facts about the picture.
+type PictureReadyMsg struct{ Path string }
 
 type loadedMsg struct {
 	res preview.Result
@@ -83,7 +89,7 @@ type Model struct {
 	match     int
 
 	flash string
-	btnY  int
+	no    bool // the question whether to install has "not now" chosen
 }
 
 // row is one screen row: a piece of a source line.
@@ -126,7 +132,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = false
 		m.res, m.err = msg.res, msg.err
 		m.rows, m.rowsW = nil, 0
-		m.showInfo = m.res.Kind == preview.KindInfo || m.res.Kind == preview.KindMissing
+		m.showInfo = m.res.Kind == preview.KindInfo || m.res.Kind == preview.KindMissing && !m.asking()
 		return m, nil
 	case installedMsg:
 		if msg.err != nil {
@@ -137,10 +143,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		nm, cmd := Open(m.path, m.opt, m.w, m.h)
 		nm.flash = ui.Good.Render(text("view.installed"))
 		*m = *nm
+		if f, err := preview.Stat(m.path); err == nil && preview.IsImage(f) && len(preview.MissingDeps(preview.Find(f).Deps())) == 0 {
+			ready := PictureReadyMsg{m.path}
+			return m, tea.Batch(cmd, func() tea.Msg { return ready })
+		}
 		return m, cmd
 	case tea.MouseMsg:
-		if ui.Clicked(msg, m.btnY) {
-			return m, m.install()
+		if m.asking() {
+			return m, m.click(msg)
 		}
 		switch msg.Button {
 		case tea.MouseButtonWheelUp:
@@ -184,6 +194,22 @@ func (m *Model) key(k tea.KeyMsg) tea.Cmd {
 		}
 		return nil
 	}
+	if m.asking() {
+		switch key {
+		case "left", "right", "up", "down", "tab", "shift+tab", "h", "l":
+			m.no = !m.no
+		case "enter":
+			if m.no {
+				return m.close()
+			}
+			return m.install()
+		case "y", "i":
+			return m.install()
+		case "n", "q", "esc", "backspace":
+			return m.close()
+		}
+		return nil
+	}
 	page := m.bodyRows()
 	switch key {
 	case "q", "esc", "left", "h", "backspace":
@@ -209,9 +235,6 @@ func (m *Model) key(k tea.KeyMsg) tea.Cmd {
 		m.wrap = !m.wrap
 		m.rows, m.rowsW = nil, 0
 	case "i":
-		if m.res.Kind == preview.KindMissing && (m.opt.DryRun || canInstall()) {
-			return m.install()
-		}
 		m.showInfo = !m.showInfo
 	case "/":
 		m.searching = true
@@ -229,19 +252,72 @@ func (m *Model) key(k tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
+// asking reports whether the screen is the question to install what is missing.
+func (m *Model) asking() bool {
+	if m.loading || m.err != nil || m.res.Kind != preview.KindMissing {
+		return false
+	}
+	_, ok := installable(preview.Packages(m.res.Deps))
+	return ok
+}
+
 func (m *Model) install() tea.Cmd {
 	pkgs := preview.Packages(m.res.Deps)
-	if len(pkgs) == 0 {
-		return nil
-	}
 	if m.opt.DryRun {
-		m.flash = ui.Warning.Render("[dry-run] sudo apt-get install -y " + strings.Join(pkgs, " "))
+		m.flash = ui.Warning.Render("[dry-run] " + deps.InstallLine(pkgs))
 		return nil
 	}
-	if !canInstall() {
+	cmd := deps.InstallCmd(m.opt.App, pkgs)
+	// The terminal itself, also when the program draws through a wrapper:
+	// a password and a progress bar need it.
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return tea.ExecProcess(cmd, func(err error) tea.Msg { return installedMsg{err} })
+}
+
+// click presses the button under the mouse; both can be on one line.
+func (m *Model) click(at tea.MouseMsg) tea.Cmd {
+	if at.Action != tea.MouseActionPress || at.Button != tea.MouseButtonLeft {
 		return nil
 	}
-	return tea.ExecProcess(deps.InstallCmd(m.opt.App, pkgs), func(err error) tea.Msg { return installedMsg{err} })
+	lines := strings.Split(ansi.Strip(m.View()), "\n")
+	if at.Y < 0 || at.Y >= len(lines) {
+		return nil
+	}
+	names, _ := installable(preview.Packages(m.res.Deps))
+	on := func(label string) bool {
+		before, _, found := strings.Cut(lines[at.Y], label)
+		x := ansi.StringWidth(before)
+		return found && at.X >= x && at.X < x+ansi.StringWidth(label)
+	}
+	switch {
+	case on(ansi.Strip(ui.InstallButton(names))):
+		return m.install()
+	case on("  " + text("view.install_no") + "  "):
+		return m.close()
+	}
+	return nil
+}
+
+// question asks whether to install, in a box in the middle.
+func (m *Model) question() string {
+	names, _ := installable(preview.Packages(m.res.Deps))
+	w := max(min(m.w-2, 60)-6, 8)
+	yes, no := ui.InstallButton(names), ui.Faint.Render("  "+text("view.install_no")+"  ")
+	if m.no {
+		yes, no = ui.PlainInstallButton(names), ui.Selected.Render("  "+text("view.install_no")+"  ")
+	}
+	buttons := yes + "  " + no
+	if ansi.StringWidth(buttons) > w {
+		buttons = yes + "\n" + no
+	}
+	box := ui.Box.BorderForeground(ui.Accent).Padding(1, 2).Render(strings.Join([]string{
+		ui.Heading.Render(ansi.Wrap(text("view.install_title", m.res.Format), w, "")),
+		"",
+		ansi.Wrap(text("view.install_ask", strings.Join(names, text("view.list_separator"))), w, ""),
+		"",
+		buttons,
+	}, "\n"))
+	return lipgloss.PlaceHorizontal(m.w, lipgloss.Center, box)
 }
 
 // --- layout ------------------------------------------------------------------
@@ -438,18 +514,16 @@ func (m *Model) View() string {
 	b.WriteString("\n")
 
 	if r.Kind == preview.KindMissing {
-		pkgs := preview.Packages(r.Deps)
+		if m.asking() {
+			b.WriteString(m.question() + "\n")
+			return m.finish(b.String(), ui.Help("←→", text("view.help_choose"), "enter", text("view.help_confirm"), "esc", text("view.help_back")))
+		}
 		var progs []string
 		for _, d := range r.Deps {
 			progs = append(progs, d.Program)
 		}
 		b.WriteString(ui.Warning.Render(text("view.missing", r.Format, strings.Join(progs, text("view.list_separator")))) + "\n")
-		if !m.opt.DryRun && !canInstall() {
-			return m.finish(b.String(), ui.Help("esc", text("view.help_back")))
-		}
-		b.WriteString("\n")
-		b.WriteString(ui.InstallButton(pkgs) + "  " + ui.Faint.Render(text("view.install_hint")) + "\n")
-		return m.finish(b.String(), ui.Help("i", text("view.help_install"), "esc", text("view.help_back")))
+		return m.finish(b.String(), ui.Help("esc", text("view.help_back")))
 	}
 	if r.Kind == preview.KindInfo || r.Kind == preview.KindImage {
 		return m.finish(b.String(), ui.Help("esc", text("view.help_back")))
@@ -510,9 +584,7 @@ func (m *Model) finish(body, footer string) string {
 	for len(lines) < max {
 		lines = append(lines, "")
 	}
-	out := strings.Join(lines, "\n") + "\n" + m.flash + "\n" + footer
-	m.btnY = ui.ButtonRow(out)
-	return out
+	return strings.Join(lines, "\n") + "\n" + m.flash + "\n" + ansi.Truncate(footer, m.w, "")
 }
 
 func infoBlock(info []string) string {

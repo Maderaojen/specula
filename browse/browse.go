@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -70,6 +71,24 @@ func (m *Model) Select(name string) {
 // OpenSelected previews the entry under the cursor, as enter does.
 func (m *Model) OpenSelected() tea.Cmd { return m.enter() }
 
+// Open puts the cursor on the file called name, also a hidden one.
+// OpenSelected then shows it.
+func (m *Model) Open(name string) error {
+	if _, err := os.Lstat(filepath.Join(m.dir, name)); err != nil {
+		return err
+	}
+	if !m.has(name) {
+		m.hidden = true
+		m.load()
+	}
+	m.Select(name)
+	return m.err
+}
+
+func (m *Model) has(name string) bool {
+	return slices.ContainsFunc(m.entries, func(e entry) bool { return e.name == name })
+}
+
 func (m *Model) Init() tea.Cmd { return nil }
 
 func (m *Model) load() {
@@ -118,6 +137,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if _, ok := msg.(view.CloseMsg); ok {
 			m.pv = nil
 			return m, nil
+		}
+		if ready, ok := msg.(view.PictureReadyMsg); ok {
+			m.pv = nil
+			return m, m.openFile(ready.Path)
 		}
 		_, cmd := m.pv.Update(msg)
 		return m, cmd

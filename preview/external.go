@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -105,14 +106,23 @@ func (pdfPreviewer) Preview(ctx context.Context, f File, lim Limits) (Result, er
 type docPreviewer struct{}
 
 func (docPreviewer) Name() string { return msg.T("preview.doc") }
-func (docPreviewer) Deps() []Dep  { return []Dep{{Program: "antiword", Package: "antiword"}} }
+func (docPreviewer) Deps() []Dep {
+	if runtime.GOOS == "darwin" {
+		return []Dep{{Program: "textutil"}} // part of macOS; Homebrew has no antiword
+	}
+	return []Dep{{Program: "antiword", Package: "antiword"}}
+}
 func (docPreviewer) Match(f File) bool {
 	// The OLE2 compound file signature, with the .doc name.
 	return f.Ext == ".doc" && bytes.HasPrefix(f.Head, []byte("\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1"))
 }
 
 func (docPreviewer) Preview(ctx context.Context, f File, lim Limits) (Result, error) {
-	out, cut, err := runTool(ctx, lim.TextBytes, "antiword", "-m", "UTF-8.txt", "-w", "0", f.Path)
+	command := []string{"antiword", "-m", "UTF-8.txt", "-w", "0"}
+	if runtime.GOOS == "darwin" {
+		command = []string{"textutil", "-convert", "txt", "-encoding", "UTF-8", "-stdout"}
+	}
+	out, cut, err := runTool(ctx, lim.TextBytes, command[0], append(command[1:], f.Path)...)
 	if err != nil {
 		return Result{}, err
 	}

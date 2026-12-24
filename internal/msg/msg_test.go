@@ -40,7 +40,7 @@ func TestLanguagesMatch(t *testing.T) {
 // Every key the code asks for exists, every key is asked for, and no text
 // is written into the code instead.
 func TestCodeUsesTheKeys(t *testing.T) {
-	call := regexp.MustCompile(`"((?:browse|deps|info|panel|preview|termimg|ui|view)\.[a-z_]+)"`)
+	call := regexp.MustCompile(`"((?:browse|cli|deps|info|panel|preview|termimg|ui|view)\.[a-z_]+)"`)
 	han := regexp.MustCompile(`"[^"]*\p{Han}[^"]*"`)
 	used := map[string]bool{}
 	err := filepath.WalkDir("../..", func(p string, d fs.DirEntry, err error) error {

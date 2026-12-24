@@ -189,9 +189,12 @@ func buttonMark() string {
 }
 
 // InstallButton is the clickable button that installs packages.
-func InstallButton(pkgs []string) string {
-	return Button.Render(msg.T("ui.install", strings.Join(pkgs, " ")))
-}
+func InstallButton(pkgs []string) string { return Button.Render(installLabel(pkgs)) }
+
+// PlainInstallButton is InstallButton while another button is chosen.
+func PlainInstallButton(pkgs []string) string { return Faint.Render(installLabel(pkgs)) }
+
+func installLabel(pkgs []string) string { return msg.T("ui.install", strings.Join(pkgs, " ")) }
 
 // ButtonRow is the screen row of the install button in a drawn screen, or
 // 0 when there is none (row 0 is always the title).

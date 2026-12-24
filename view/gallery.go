@@ -234,8 +234,8 @@ func (g *Gallery) draw(fd int) {
 			why = text("view.gallery_no_picture_why", res.Note)
 		}
 		if res.Kind == preview.KindMissing {
-			if canInstall() {
-				why = text("view.gallery_install", strings.Join(preview.Packages(res.Deps), " "))
+			if names, ok := installable(preview.Packages(res.Deps)); ok {
+				why = text("view.gallery_install", strings.Join(names, " "))
 			} else {
 				why = text("view.gallery_missing", res.Deps[0].Program)
 			}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/Maderaojen/specula/deps"
 	"github.com/Maderaojen/specula/internal/msg"
 	"github.com/Maderaojen/specula/preview"
 	"github.com/Maderaojen/specula/termimg"
@@ -216,11 +217,15 @@ func (p *page) file(path string, fi os.FileInfo) {
 		p.picture(res)
 	default:
 		if res.Kind == preview.KindMissing {
-			var progs []string
-			for _, d := range res.Deps {
-				progs = append(progs, d.Program)
+			if names, ok := deps.Installable(preview.Packages(res.Deps)); ok {
+				p.wrap(ui.Warning.Render(msg.T("panel.installable", strings.Join(names, msg.T("view.list_separator")))))
+			} else {
+				var progs []string
+				for _, d := range res.Deps {
+					progs = append(progs, d.Program)
+				}
+				p.wrap(ui.Warning.Render(msg.T("panel.missing", strings.Join(progs, msg.T("view.list_separator")))))
 			}
-			p.wrap(ui.Warning.Render(msg.T("panel.missing", strings.Join(progs, msg.T("view.list_separator")))))
 		} else if res.Note != "" {
 			p.wrap(ui.Faint.Render(clean(res.Note)))
 		}
