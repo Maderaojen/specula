@@ -149,7 +149,9 @@ func (mediaPreviewer) Match(f File) bool {
 }
 
 func (mediaPreviewer) Preview(ctx context.Context, f File, _ Limits) (Result, error) {
-	out, _, err := runTool(ctx, 1<<20, "ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", f.Path)
+	out, _, err := runTool(ctx, 1<<20, "ffprobe", "-v", "error",
+		"-protocol_whitelist", "file", // never what a playlist names on the network
+		"-print_format", "json", "-show_format", "-show_streams", f.Path)
 	if err != nil {
 		return Result{}, err
 	}
