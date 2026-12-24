@@ -69,6 +69,19 @@ says what is missing. On a Mac, .doc needs nothing extra.
 
 How it is put together, and how to add a format: [docs/design.md](docs/design.md).
 
+## Other tools by the same maker
+
+- [Tessera Janus](https://github.com/Maderaojen/tessera-janus): several accounts of Claude Code, Codex or Copilot CLI
+  side by side on one computer.
+- [Tessera Hestia](https://github.com/Maderaojen/tessera-hestia): use the AI tools in
+  your computer's terminal from your phone.
+- [Foruli](https://github.com/Maderaojen/foruli): groups the folders in your terminal
+  without moving them.
+- [instrumenta](https://github.com/Maderaojen/instrumenta): looks after USB drives on
+  Linux: mount, check, back up, format, and make one that installs an operating system.
+
+Foruli and instrumenta show files with specula.
+
 ## Licence
 
 MIT, see [LICENSE](LICENSE).
