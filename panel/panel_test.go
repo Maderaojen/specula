@@ -3,8 +3,10 @@ package panel
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
@@ -300,5 +302,33 @@ func TestCancel(t *testing.T) {
 		if lines, err := Render(ctx, path, 40, 10); lines != nil || !errors.Is(err, context.Canceled) {
 			t.Errorf("cancelled = %q, %v", lines, err)
 		}
+	}
+}
+
+// A picture that takes hundreds of megabytes is left to the person to open.
+func TestHugePictureIsNotDecoded(t *testing.T) {
+	var b bytes.Buffer
+	b.WriteString("\x89PNG\r\n\x1a\n")
+	chunk := func(kind string, data []byte) {
+		binary.Write(&b, binary.BigEndian, uint32(len(data)))
+		sum := crc32.ChecksumIEEE(append([]byte(kind), data...))
+		b.WriteString(kind)
+		b.Write(data)
+		binary.Write(&b, binary.BigEndian, sum)
+	}
+	head := binary.BigEndian.AppendUint32(nil, 10900)
+	head = binary.BigEndian.AppendUint32(head, 10900)
+	chunk("IHDR", append(head, 16, 6, 0, 0, 0)) // 16 bits, RGBA
+	chunk("IDAT", []byte{0x78, 0x9C})
+	p := put(t, t.TempDir(), "huge.png", b.String())
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	out := render(t, p, 60, 20)
+	runtime.ReadMemStats(&after)
+	mb := (after.TotalAlloc - before.TotalAlloc) >> 20
+	t.Logf("%d MB", mb)
+	if mb > 50 || !strings.Contains(out, "too large (10900×10900)") {
+		t.Errorf("%d MB, panel %q", mb, out)
 	}
 }

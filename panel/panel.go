@@ -27,7 +27,12 @@ import (
 const (
 	headBytes  = 64 << 10 // of a text file: more than any panel shows
 	maxEntries = 20000    // of a folder: beyond this, "20000+"
-	stamp      = "2006-01-02 15:04"
+
+	// Lower than when a file is opened: a panel previews whatever the cursor
+	// passes. A photo of 48 megapixels still fits, and takes up to 400 MB.
+	maxPixels = 50_000_000
+	unzipped  = 8 << 20
+	stamp     = "2006-01-02 15:04"
 )
 
 // Render previews the file or folder at path in at most h lines of at most
@@ -186,9 +191,9 @@ func (p *page) facts(parts ...string) {
 func (p *page) open(path string, lines int) (preview.Result, error) {
 	return preview.Open(p.ctx, path, preview.Limits{
 		TextBytes:   headBytes,
-		ImagePixels: preview.DefaultLimits.ImagePixels,
+		ImagePixels: maxPixels,
 		ImageEdge:   2 * max(p.w, 2*p.h),
-		Unzipped:    preview.DefaultLimits.Unzipped,
+		Unzipped:    unzipped,
 		Columns:     min(preview.DefaultLimits.Columns, p.w),
 		Lines:       max(1, lines),
 	})

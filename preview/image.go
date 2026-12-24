@@ -10,7 +10,6 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 
@@ -21,7 +20,6 @@ import (
 	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
 
-	"github.com/Maderaojen/specula/deps"
 	"github.com/Maderaojen/specula/internal/msg"
 )
 
@@ -102,7 +100,18 @@ func readExif(ctx context.Context, path string) (exifData, error) {
 		return exifData{}, err
 	}
 	defer fh.Close()
-	x, err := exif.Decode(fh)
+	size, err := fh.Size()
+	if err != nil {
+		return exifData{}, err
+	}
+	part, err := exifPart(fh, size)
+	if err != nil {
+		return exifData{}, err
+	}
+	if err := checkExif(part); err != nil {
+		return exifData{}, err
+	}
+	x, err := exif.Decode(part)
 	if err != nil {
 		return exifData{}, err
 	}
@@ -212,18 +221,30 @@ func (psdPreviewer) Preview(ctx context.Context, f File, lim Limits) (Result, er
 			return Result{}, msg.Errorf("preview.image_too_large", pw, ph)
 		}
 	}
-	// Layers are skipped: only the composite image is needed.
-	img, _, err := psd.Decode(fh, &psd.DecodeOptions{SkipLayerImage: true})
+	size, err := fh.Size()
+	if err != nil {
+		return Result{}, err
+	}
+	// No other kind of picture takes more than 8 bytes a pixel.
+	merged, err := mergedPSD(fh, size, 8*int64(lim.ImagePixels))
+	if err != nil {
+		return Result{}, err
+	}
+	img, _, err := psd.Decode(merged, nil)
 	if err != nil {
 		return Result{}, err
 	}
 	b := img.Picker.Bounds()
+	info := []string{fact("info.dimensions", fmt.Sprintf("%d × %d", b.Dx(), b.Dy()))}
+	if n, err := psdLayers(fh, size); err == nil {
+		info = append(info, fact("info.layers", strconv.Itoa(n)))
+	}
 	return Result{
 		Kind:   KindImage,
 		Format: msg.T("preview.psd"),
 		Image:  Fit(img.Picker, lim.ImageEdge),
 		Note:   msg.T("preview.psd_note"),
-		Info:   []string{fact("info.dimensions", fmt.Sprintf("%d × %d", b.Dx(), b.Dy())), fact("info.layers", strconv.Itoa(len(img.Layer)))},
+		Info:   info,
 	}, nil
 }
 
@@ -250,9 +271,8 @@ func (h heicPreviewer) Preview(ctx context.Context, f File, lim Limits) (Result,
 	}
 	defer os.RemoveAll(dir)
 	out := filepath.Join(dir, "preview.jpg")
-	cmd := exec.CommandContext(ctx, deps.Resolve("heif-convert"), "-q", "85", f.Path, out)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return Result{}, msg.Errorf("preview.tool_failed", "heif-convert", err, bytes.TrimSpace(out))
+	if _, _, err := runTool(ctx, 64<<10, "heif-convert", "-q", "85", f.Path, out); err != nil {
+		return Result{}, err
 	}
 	conv, err := Stat(out)
 	if err != nil {

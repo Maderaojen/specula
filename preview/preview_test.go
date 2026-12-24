@@ -22,6 +22,9 @@ import (
 
 func TestMain(m *testing.M) {
 	locale.Use(locale.TraditionalChinese)
+	if os.Getenv(hostileFile) != "" {
+		openHostile()
+	}
 	os.Exit(m.Run())
 }
 

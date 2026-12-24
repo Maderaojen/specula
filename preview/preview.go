@@ -90,7 +90,7 @@ type Limits struct {
 	Unzipped    int64 // read at most this much from inside a zip (office files)
 	Columns     int   // for tables: widest column
 	// Lines stops after this many lines (rows, archive entries), for a
-	// caller that shows no more; 0 reads as far as the other limits allow.
+	// caller that shows no more, such as a panel beside a list; 0 reads as far as the other limits allow.
 	Lines int
 }
 
@@ -128,6 +128,9 @@ func Previewers() []Previewer { return registry }
 
 // Stat reads what Open needs to know about a file.
 func Stat(path string) (File, error) {
+	if strings.HasPrefix(path, "-") {
+		path = "." + string(filepath.Separator) + path // not an option to an outside program
+	}
 	fi, err := os.Stat(path)
 	if err != nil {
 		return File{}, err

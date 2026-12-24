@@ -19,7 +19,20 @@ func Resolve(name string) string {
 	if p, err := exec.LookPath(name); err == nil {
 		return p
 	}
-	for _, d := range moreDirs() {
+	if p := findIn(moreDirs(), name); p != "" {
+		return p
+	}
+	return name
+}
+
+// findIn looks for a program in dirs. A folder that is not an absolute path,
+// from a variable that is not set for example, would be one inside the current
+// folder, where anybody may have put a program: it is skipped.
+func findIn(dirs []string, name string) string {
+	for _, d := range dirs {
+		if !filepath.IsAbs(d) {
+			continue
+		}
 		p := filepath.Join(d, name)
 		if runtime.GOOS == "windows" {
 			p += ".exe"
@@ -28,7 +41,7 @@ func Resolve(name string) string {
 			return p
 		}
 	}
-	return name
+	return ""
 }
 
 // Have reports whether a program can be found.
