@@ -10,7 +10,6 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 
@@ -21,7 +20,6 @@ import (
 	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
 
-	"github.com/Maderaojen/specula/deps"
 	"github.com/Maderaojen/specula/internal/msg"
 )
 
@@ -273,9 +271,8 @@ func (h heicPreviewer) Preview(ctx context.Context, f File, lim Limits) (Result,
 	}
 	defer os.RemoveAll(dir)
 	out := filepath.Join(dir, "preview.jpg")
-	cmd := exec.CommandContext(ctx, deps.Resolve("heif-convert"), "-q", "85", f.Path, out)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return Result{}, msg.Errorf("preview.tool_failed", "heif-convert", err, bytes.TrimSpace(out))
+	if _, _, err := runTool(ctx, 64<<10, "heif-convert", "-q", "85", f.Path, out); err != nil {
+		return Result{}, err
 	}
 	conv, err := Stat(out)
 	if err != nil {

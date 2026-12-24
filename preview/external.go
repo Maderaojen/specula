@@ -15,10 +15,13 @@ import (
 	"github.com/Maderaojen/specula/internal/msg"
 )
 
+// toolTime is how long an outside program may take; tests shorten it.
+var toolTime = 30 * time.Second
+
 // runTool runs an outside program for a preview, with a time limit, and
 // returns its output capped at limit bytes.
 func runTool(ctx context.Context, limit int64, name string, args ...string) ([]byte, bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, toolTime)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, deps.Resolve(name), args...)
 	var out, errb bytes.Buffer
