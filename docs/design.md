@@ -66,9 +66,15 @@ no text is written into the code.
 - Control characters in names and content (ESC, C0, C1, direction overrides)
   become � in `preview.Clean`. Code is coloured after that, so the only
   escape sequences are our own.
-- Limits: 4 MB of text; pictures over 120 million pixels are not decoded;
-  32 MB from inside one Office file; 30 seconds and a capped output for an
-  outside program. Devices and pipes are never read. A decoder that panics
+- A size a file gives (a cell's column, the length of a part, a number of
+  values) is checked before room is made for it. Where a decoder does not do
+  that itself (Photoshop, EXIF), the file is walked first.
+- Limits: 4 MB of text; 200 columns of a table; pictures over 120 million
+  pixels are not decoded; 32 MB from inside one Office file (its shared
+  strings apart) and 1000 elements inside one another; 30 seconds and a capped
+  output for an outside program. A panel, which previews whatever the cursor
+  passes, stops at 50 million pixels and 8 MB, and does not run antiword.
+  Devices and pipes are never read. A decoder that panics
   counts as a file that cannot be previewed.
 
 ## Why the gallery is outside Bubble Tea
