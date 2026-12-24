@@ -1,0 +1,19 @@
+{
+  "format": "platform-project/1",
+  "id": "specula",
+  "branch": "main",
+  "test": {
+    "go": {
+      "runs_with": ["go"],
+      "needs": [],
+      "env": {"go": "1.26.12"},
+      "tiers": ["pr"],
+      "run": "scripts/check.sh",
+      "retry_safe": true
+    }
+  },
+  "fleet": {
+    "repo": "github:Maderaojen/specula",
+    "name": "specula"
+  }
+}
