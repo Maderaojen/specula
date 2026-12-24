@@ -128,6 +128,9 @@ func Previewers() []Previewer { return registry }
 
 // Stat reads what Open needs to know about a file.
 func Stat(path string) (File, error) {
+	if strings.HasPrefix(path, "-") {
+		path = "." + string(filepath.Separator) + path // not an option to an outside program
+	}
 	fi, err := os.Stat(path)
 	if err != nil {
 		return File{}, err
