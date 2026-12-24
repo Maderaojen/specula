@@ -20,6 +20,30 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+func TestOnlyAbsoluteFolders(t *testing.T) {
+	t.Chdir(t.TempDir())
+	file := "tool"
+	if runtime.GOOS == "windows" {
+		file += ".exe"
+	}
+	if err := os.Mkdir("bin", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join("bin", file), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if p := findIn([]string{"bin", "", "."}, "tool"); p != "" {
+		t.Errorf("found %s in a relative folder", p)
+	}
+	full, err := filepath.Abs("bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := findIn([]string{"bin", full}, "tool"); p != filepath.Join(full, file) {
+		t.Errorf("found %q in %s", p, full)
+	}
+}
+
 // The install script, with sudo standing in for the real one: it names the
 // calling program, hands over the packages and returns apt's result.
 func TestInstallCmd(t *testing.T) {
