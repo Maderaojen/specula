@@ -96,6 +96,7 @@
   "preview.ods": "OpenDocument spreadsheet",
   "preview.odt": "OpenDocument text",
   "preview.office": "Office document",
+  "preview.office_cut": "Too large to show in full: only the start of the text is here",
   "preview.office_invalid": "not a valid Office file: %w",
   "preview.office_note": "Text only; open it in Office for the layout, pictures and formatting",
   "preview.page_break": "── next page ──",

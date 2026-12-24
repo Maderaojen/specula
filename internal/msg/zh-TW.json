@@ -96,6 +96,7 @@
   "preview.ods": "OpenDocument 試算表",
   "preview.odt": "OpenDocument 文件",
   "preview.office": "Office 文件",
+  "preview.office_cut": "內容太大，只顯示開頭的文字",
   "preview.office_invalid": "不是有效的 Office 檔案：%w",
   "preview.office_note": "只顯示文字；排版、圖片和格式要用 Office 開啟才看得到",
   "preview.page_break": "── 下一頁 ──",

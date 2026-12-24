@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,32 +35,41 @@ func (officePreviewer) Preview(ctx context.Context, f File, lim Limits) (Result,
 		return Result{}, msg.Errorf("preview.office_invalid", err)
 	}
 	defer src.Close()
+	o := &office{zr: zr, lim: lim, left: lim.Unzipped}
 	var lines []string
 	var format string
 	switch f.Ext {
 	case ".docx", ".docm":
 		format = msg.T("preview.word")
-		lines, err = wordText(zr, lim)
+		lines, err = o.wordText()
 	case ".pptx", ".pptm":
 		format = msg.T("preview.powerpoint")
-		lines, err = slidesText(zr, lim)
+		lines, err = o.slidesText()
 	case ".xlsx", ".xlsm":
 		format = msg.T("preview.excel")
-		lines, err = sheetText(zr, lim)
+		lines, err = o.sheetText()
 	default:
 		format = msg.T(map[string]string{".odt": "preview.odt", ".odp": "preview.odp", ".ods": "preview.ods"}[f.Ext])
-		lines, err = odfText(zr, lim)
+		lines, err = o.odfText()
 	}
 	if err != nil {
 		return Result{}, err
 	}
+	note := msg.T("preview.office_note")
+	switch {
+	case o.cut:
+		note = msg.T("preview.office_cut")
+	case o.wide:
+		note = msg.T("preview.columns_cut", maxColumns)
+	}
 	return cutLines(Result{
-		Kind:    KindText,
-		Format:  format,
-		Lines:   lines,
-		Aligned: f.Ext == ".xlsx" || f.Ext == ".xlsm",
-		Note:    msg.T("preview.office_note"),
-		Info:    []string{fact("info.lines", strconv.Itoa(len(lines)))},
+		Kind:      KindText,
+		Format:    format,
+		Lines:     lines,
+		Truncated: o.cut || o.wide,
+		Aligned:   f.Ext == ".xlsx" || f.Ext == ".xlsm",
+		Note:      note,
+		Info:      []string{fact("info.lines", strconv.Itoa(len(lines)))},
 	}, lim), nil
 }
 
@@ -71,23 +81,83 @@ func cutLines(r Result, lim Limits) Result {
 	return r
 }
 
-// member is one file inside a zip, read up to a limit (zip bombs).
-type member struct {
-	io.Reader
-	io.Closer
+// office is an Office file being read, up to a limit: a few kilobytes of zip
+// can unpack to gigabytes.
+type office struct {
+	zr   *zip.Reader
+	lim  Limits
+	left int64 // still to be unpacked
+	cut  bool  // the limit was met: what follows is left out
+	wide bool  // a sheet has more columns than are shown
 }
 
-func zipFile(zr *zip.Reader, name string, lim int64) (io.ReadCloser, error) {
-	for _, zf := range zr.File {
+// errTooMuch ends the reading of XML that is larger or deeper than a preview
+// needs. What was read until then is shown.
+var errTooMuch = errors.New("too much to preview")
+
+const (
+	maxDepth = 1000    // of elements inside one another
+	maxTag   = 1 << 20 // bytes from one "<" to the next: the decoder keeps them all
+)
+
+// open unpacks one file inside the zip, taking what is read off left.
+func (o *office) open(name string, left *int64) (*unpacked, error) {
+	for _, zf := range o.zr.File {
 		if zf.Name == name {
-			rc, err := zf.Open()
-			if err != nil {
-				return nil, err
-			}
-			return member{io.LimitReader(rc, lim), rc}, nil
+			return unpack(zf, left)
 		}
 	}
 	return nil, msg.Errorf("preview.not_in_zip", name)
+}
+
+func unpack(zf *zip.File, left *int64) (*unpacked, error) {
+	rc, err := zf.Open()
+	if err != nil {
+		return nil, err
+	}
+	return &unpacked{ReadCloser: rc, left: left}, nil
+}
+
+type unpacked struct {
+	io.ReadCloser
+	left *int64
+	tag  int // bytes since the last "<"
+}
+
+func (u *unpacked) Read(p []byte) (int, error) {
+	if *u.left <= 0 || u.tag > maxTag {
+		return 0, errTooMuch
+	}
+	n, err := u.ReadCloser.Read(p[:min(int64(len(p)), *u.left)])
+	*u.left -= int64(n)
+	if i := bytes.LastIndexByte(p[:n], '<'); i >= 0 {
+		u.tag = n - i
+	} else {
+		u.tag += n
+	}
+	return n, err
+}
+
+// xmlReader is an xml.Decoder that stops at maxDepth: the decoder remembers
+// every element that is still open.
+type xmlReader struct {
+	*xml.Decoder
+	depth int
+}
+
+func newXML(r io.Reader) *xmlReader { return &xmlReader{Decoder: xml.NewDecoder(r)} }
+
+func (x *xmlReader) Token() (xml.Token, error) {
+	tok, err := x.Decoder.Token()
+	switch tok.(type) {
+	case xml.StartElement:
+		if x.depth++; x.depth > maxDepth {
+			return nil, errTooMuch
+		}
+	case xml.EndElement:
+		x.depth--
+	}
+	return tok, err
 }
 
 // xmlText walks XML and builds lines of text. Callbacks get the local
@@ -99,11 +169,12 @@ type xmlWalk struct {
 	cellEl string            // table cell: its content stays on one line
 	rowEl  string            // table row: ends a line
 	inline map[string]string // empty elements that stand for text: tab, break
-	b      strings.Builder
+	b      bytes.Buffer
 	lines  []string
 	inCell int
 	inText int
-	max    int // stop once this many lines are built, 0 for all
+	max    int  // stop once this many lines are built, 0 for all
+	cut    bool // stopped by errTooMuch
 }
 
 func (w *xmlWalk) flush() {
@@ -113,20 +184,22 @@ func (w *xmlWalk) flush() {
 
 // trim drops a trailing suffix (and spaces) from the line being built.
 func (w *xmlWalk) trim(suffix string) {
-	s := strings.TrimRight(w.b.String(), " ")
-	s = strings.TrimSuffix(s, strings.TrimSpace(suffix))
-	s = strings.TrimRight(s, " ")
-	w.b.Reset()
-	w.b.WriteString(s)
+	s := bytes.TrimRight(w.b.Bytes(), " ")
+	s = bytes.TrimSuffix(s, []byte(strings.TrimSpace(suffix)))
+	w.b.Truncate(len(bytes.TrimRight(s, " ")))
 }
 
 func (w *xmlWalk) run(data io.Reader) ([]string, error) {
-	d := xml.NewDecoder(data)
+	d := newXML(data)
 	d.Strict = false
 	// Twice max: blank lines are dropped afterwards.
 	for w.max == 0 || len(w.lines) < 2*w.max {
 		tok, err := d.Token()
 		if errors.Is(err, io.EOF) {
+			break
+		}
+		if errors.Is(err, errTooMuch) {
+			w.cut = true
 			break
 		}
 		if err != nil {
@@ -207,53 +280,60 @@ func set(names ...string) map[string]bool {
 	return m
 }
 
-func wordText(zr *zip.Reader, lim Limits) ([]string, error) {
-	data, err := zipFile(zr, "word/document.xml", lim.Unzipped)
+// text walks one file inside the zip.
+func (o *office) text(name string, w *xmlWalk) ([]string, error) {
+	data, err := o.open(name, &o.left)
 	if err != nil {
 		return nil, err
 	}
 	defer data.Close()
-	w := &xmlWalk{
-		max:    lim.Lines,
+	lines, err := w.run(data)
+	o.cut = o.cut || w.cut
+	return lines, err
+}
+
+func (o *office) wordText() ([]string, error) {
+	return o.text("word/document.xml", &xmlWalk{
+		max:    o.lim.Lines,
 		textEl: set("t"),
 		lineEl: set("p"),
 		cellEl: "tc",
 		rowEl:  "tr",
 		inline: map[string]string{"tab": "    ", "br": "\n", "cr": "\n"},
-	}
-	return w.run(data)
+	})
 }
 
 var slideNum = regexp.MustCompile(`^ppt/slides/slide(\d+)\.xml$`)
 
-func slidesText(zr *zip.Reader, lim Limits) ([]string, error) {
+func (o *office) slidesText() ([]string, error) {
 	type slide struct {
-		n    int
-		name string
+		n  int
+		zf *zip.File
 	}
 	var slides []slide
-	for _, zf := range zr.File {
+	for _, zf := range o.zr.File {
 		if m := slideNum.FindStringSubmatch(zf.Name); m != nil {
 			n, _ := strconv.Atoi(m[1])
-			slides = append(slides, slide{n, zf.Name})
+			slides = append(slides, slide{n, zf})
 		}
 	}
 	sort.Slice(slides, func(i, j int) bool { return slides[i].n < slides[j].n })
 	var out []string
 	for _, s := range slides {
-		if lim.Lines > 0 && len(out) >= lim.Lines {
+		if o.cut || o.lim.Lines > 0 && len(out) >= o.lim.Lines {
 			break
 		}
-		data, err := zipFile(zr, s.name, lim.Unzipped)
+		data, err := unpack(s.zf, &o.left)
 		if err != nil {
 			return nil, err
 		}
-		w := &xmlWalk{max: lim.Lines, textEl: set("t"), lineEl: set("p"), inline: map[string]string{"br": "\n", "tab": "    "}}
+		w := &xmlWalk{max: o.lim.Lines, textEl: set("t"), lineEl: set("p"), inline: map[string]string{"br": "\n", "tab": "    "}}
 		lines, err := w.run(data)
 		data.Close()
 		if err != nil {
 			return nil, err
 		}
+		o.cut = w.cut
 		if len(out) > 0 {
 			out = append(out, "")
 		}
@@ -267,35 +347,39 @@ func slidesText(zr *zip.Reader, lim Limits) ([]string, error) {
 
 var sheetNum = regexp.MustCompile(`^xl/worksheets/sheet(\d+)\.xml$`)
 
-func sheetText(zr *zip.Reader, lim Limits) ([]string, error) {
-	shared, _ := sharedStrings(zr, lim)
-	names := sheetNames(zr, lim)
+func (o *office) sheetText() ([]string, error) {
+	shared := o.sharedStrings()
+	names := o.sheetNames()
 	type sheet struct {
-		n    int
-		name string
+		n  int
+		zf *zip.File
 	}
 	var sheets []sheet
-	for _, zf := range zr.File {
+	for _, zf := range o.zr.File {
 		if m := sheetNum.FindStringSubmatch(zf.Name); m != nil {
 			n, _ := strconv.Atoi(m[1])
-			sheets = append(sheets, sheet{n, zf.Name})
+			sheets = append(sheets, sheet{n, zf})
 		}
 	}
 	sort.Slice(sheets, func(i, j int) bool { return sheets[i].n < sheets[j].n })
 	var out []string
 	for i, s := range sheets {
-		if lim.Lines > 0 && len(out) >= lim.Lines {
+		if o.cut || o.lim.Lines > 0 && len(out) >= o.lim.Lines {
 			break
 		}
-		data, err := zipFile(zr, s.name, lim.Unzipped)
+		data, err := unpack(s.zf, &o.left)
 		if err != nil {
 			return nil, err
 		}
-		rows, err := sheetRows(data, shared, lim.rows(5000))
+		rows, err := sheetRows(data, shared, o.lim.rows(5000))
 		data.Close()
+		if errors.Is(err, errTooMuch) {
+			o.cut, err = true, nil
+		}
 		if err != nil {
 			return nil, err
 		}
+		o.wide = o.wide || slices.ContainsFunc(rows, tooWide)
 		title := msg.T("preview.sheet", s.n)
 		if i < len(names) {
 			title = Clean(names[i])
@@ -308,19 +392,22 @@ func sheetText(zr *zip.Reader, lim Limits) ([]string, error) {
 			out = append(out, msg.T("preview.sheet_empty"))
 			continue
 		}
-		out = append(out, RenderTable(rows, lim.Columns, false)...)
+		out = append(out, RenderTable(rows, o.lim.Columns, false)...)
 	}
 	return out, nil
 }
 
-func sharedStrings(zr *zip.Reader, lim Limits) ([]string, error) {
-	data, err := zipFile(zr, "xl/sharedStrings.xml", lim.Unzipped)
+// sharedStrings are the texts of all sheets, which cells refer to by number.
+// They have a limit of their own, so that the sheets still get theirs.
+func (o *office) sharedStrings() []string {
+	left := o.lim.Unzipped
+	data, err := o.open("xl/sharedStrings.xml", &left)
 	if err != nil {
-		return nil, err
+		return nil
 	}
 	defer data.Close()
 	var out []string
-	d := xml.NewDecoder(data)
+	d := newXML(data)
 	var b strings.Builder
 	inT := false
 	for {
@@ -339,7 +426,7 @@ func sharedStrings(zr *zip.Reader, lim Limits) ([]string, error) {
 				inT = false
 			}
 			if t.Name.Local == "si" {
-				out = append(out, b.String())
+				out = append(out, cellText(b.String()))
 			}
 		case xml.CharData:
 			if inT {
@@ -347,17 +434,18 @@ func sharedStrings(zr *zip.Reader, lim Limits) ([]string, error) {
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
-func sheetNames(zr *zip.Reader, lim Limits) []string {
-	data, err := zipFile(zr, "xl/workbook.xml", lim.Unzipped)
+func (o *office) sheetNames() []string {
+	left := o.lim.Unzipped
+	data, err := o.open("xl/workbook.xml", &left)
 	if err != nil {
 		return nil
 	}
 	defer data.Close()
 	var names []string
-	d := xml.NewDecoder(data)
+	d := newXML(data)
 	for {
 		tok, err := d.Token()
 		if err != nil {
@@ -374,20 +462,34 @@ func sheetNames(zr *zip.Reader, lim Limits) []string {
 	return names
 }
 
-// colIndex turns "AB12" into column 27 (zero-based).
+// colIndex turns "AB12" into column 27 (zero-based). All columns that are
+// not shown give a number of at least maxColumns.
 func colIndex(ref string) int {
 	n := 0
 	for _, r := range ref {
 		if r < 'A' || r > 'Z' {
 			break
 		}
-		n = n*26 + int(r-'A'+1)
+		if n = n*26 + int(r-'A'+1); n > maxColumns {
+			break
+		}
 	}
 	return n - 1
 }
 
+// cellText is what a cell shows, without the end that no column is wide
+// enough for: any number of cells can refer to the same long text.
+func cellText(s string) string {
+	const most = 4096
+	if len(s) > most {
+		s = strings.ToValidUTF8(s[:most-len("…")], "") + "…"
+	}
+	return Clean(s)
+}
+
+// sheetRows reads the rows of a sheet. Those read before an error come with it.
 func sheetRows(data io.Reader, shared []string, maxRows int) ([][]string, error) {
-	d := xml.NewDecoder(data)
+	d := newXML(data)
 	var rows [][]string
 	var row []string
 	var cellType, cellRef string
@@ -399,7 +501,7 @@ func sheetRows(data io.Reader, shared []string, maxRows int) ([][]string, error)
 			break
 		}
 		if err != nil {
-			return nil, err
+			return rows, err
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -429,6 +531,8 @@ func sheetRows(data io.Reader, shared []string, maxRows int) ([][]string, error)
 				if cellType == "s" {
 					if i, err := strconv.Atoi(v); err == nil && i >= 0 && i < len(shared) {
 						v = shared[i]
+					} else if v != "" {
+						v = "…" // beyond the limit of sharedStrings
 					}
 				}
 				if cellType == "b" {
@@ -438,12 +542,16 @@ func sheetRows(data io.Reader, shared []string, maxRows int) ([][]string, error)
 				if col < 0 {
 					col = len(row)
 				}
+				if col >= maxColumns {
+					if v == "" {
+						continue
+					}
+					col = maxColumns // one too many: RenderTable shows that there are more
+				}
 				for len(row) < col {
 					row = append(row, "")
 				}
-				if col < 200 {
-					row = append(row[:col], Clean(v))
-				}
+				row = append(row[:col], cellText(v))
 			case "row":
 				rows = append(rows, row)
 				if len(rows) >= maxRows {
@@ -465,19 +573,13 @@ func sheetRows(data io.Reader, shared []string, maxRows int) ([][]string, error)
 
 // --- OpenDocument ------------------------------------------------------------
 
-func odfText(zr *zip.Reader, lim Limits) ([]string, error) {
-	data, err := zipFile(zr, "content.xml", lim.Unzipped)
-	if err != nil {
-		return nil, err
-	}
-	defer data.Close()
-	w := &xmlWalk{
-		max:    lim.Lines,
+func (o *office) odfText() ([]string, error) {
+	return o.text("content.xml", &xmlWalk{
+		max:    o.lim.Lines,
 		textEl: set("p", "h", "span", "a"),
 		lineEl: set("p", "h"),
 		cellEl: "table-cell",
 		rowEl:  "table-row",
 		inline: map[string]string{"s": " ", "tab": "    ", "line-break": "\n"},
-	}
-	return w.run(data)
+	})
 }

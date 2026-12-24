@@ -63,6 +63,45 @@ func bounded(t *testing.T, name string, data []byte, mb int) string {
 	return first
 }
 
+func xlsxOf(t *testing.T, sheet string) []byte {
+	return zipOf(t, map[string]string{"xl/worksheets/sheet1.xml": `<worksheet><sheetData>` + sheet + `</sheetData></worksheet>`})
+}
+
+func TestFarCell(t *testing.T) {
+	for _, ref := range []string{"ZZZZZZZ1", "ZZZZZZZZZZZZZZZZZZZZZZZZ1"} {
+		bounded(t, "far.xlsx", xlsxOf(t, `<row r="1"><c r="A1"><v>1</v></c><c r="`+ref+`"><v>2</v></c></row>`), 200)
+	}
+}
+
 func TestWideCSV(t *testing.T) {
 	bounded(t, "wide.csv", []byte(strings.Repeat("a,", 20000)+"\n"+strings.Repeat("b\n", 5000)), 300)
+}
+
+func TestDeepXML(t *testing.T) {
+	deep := strings.Repeat("<a>", 10<<20)
+	bounded(t, "deep.docx", zipOf(t, map[string]string{"word/document.xml": deep}), 200)
+	bounded(t, "deep.odt", zipOf(t, map[string]string{"content.xml": deep}), 200)
+	bounded(t, "deep.xlsx", xlsxOf(t, deep), 200)
+	bounded(t, "strings.xlsx", zipOf(t, map[string]string{"xl/sharedStrings.xml": deep, "xl/worksheets/sheet1.xml": "<a/>"}), 200)
+}
+
+func TestManyAttributes(t *testing.T) {
+	bounded(t, "attributes.docx", zipOf(t, map[string]string{"word/document.xml": "<a " + strings.Repeat(`a="" `, 6<<20) + "/>"}), 300)
+}
+
+// Many cells on one line, and many cells that hold the same long text.
+func TestManyCells(t *testing.T) {
+	bounded(t, "cells.docx", zipOf(t, map[string]string{"word/document.xml": "<tr>" + strings.Repeat("<tc></tc>", 2<<20) + "</tr>"}), 400)
+	bounded(t, "same.xlsx", zipOf(t, map[string]string{
+		"xl/sharedStrings.xml":     "<sst><si><t>" + strings.Repeat("a", 1<<20-100) + "\u200b</t></si></sst>",
+		"xl/worksheets/sheet1.xml": "<sheetData>" + strings.Repeat("<row>"+strings.Repeat(`<c t="s"><v>0</v></c>`, 100)+"</row>", 1000) + "</sheetData>",
+	}), 400)
+}
+
+func TestManySlides(t *testing.T) {
+	slides := map[string]string{}
+	for i := range 40 {
+		slides[fmt.Sprintf("ppt/slides/slide%d.xml", i)] = "<a>" + strings.Repeat("<p><t>a</t></p>", 1<<19) + "</a>"
+	}
+	bounded(t, "slides.pptx", zipOf(t, slides), 400)
 }
