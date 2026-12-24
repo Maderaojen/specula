@@ -121,6 +121,11 @@ func (docPreviewer) Match(f File) bool {
 }
 
 func (docPreviewer) Preview(ctx context.Context, f File, lim Limits) (Result, error) {
+	if lim.Lines > 0 && runtime.GOOS != "darwin" {
+		// antiword is old and no longer looked after: it only gets files the
+		// person opens, not each one the cursor passes in a list.
+		return Result{Kind: KindInfo, Format: msg.T("preview.doc"), Note: msg.T("preview.doc_open")}, nil
+	}
 	command := []string{"antiword", "-m", "UTF-8.txt", "-w", "0"}
 	if runtime.GOOS == "darwin" {
 		command = []string{"textutil", "-convert", "txt", "-encoding", "UTF-8", "-stdout"}

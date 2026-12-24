@@ -90,7 +90,7 @@ type Limits struct {
 	Unzipped    int64 // read at most this much from inside a zip (office files)
 	Columns     int   // for tables: widest column
 	// Lines stops after this many lines (rows, archive entries), for a
-	// caller that shows no more; 0 reads as far as the other limits allow.
+	// caller that shows no more, such as a panel beside a list; 0 reads as far as the other limits allow.
 	Lines int
 }
 

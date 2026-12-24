@@ -79,6 +79,7 @@
   "preview.columns_cut": "只顯示前 %d 欄",
   "preview.doc": "Word 97–2003 文件",
   "preview.doc_note": "只顯示文字；排版和圖片要用 Word 開啟才看得到",
+  "preview.doc_open": "開啟檔案就能看到文字",
   "preview.excel": "Excel 試算表",
   "preview.failed": "無法預覽：%s",
   "preview.file": "檔案",

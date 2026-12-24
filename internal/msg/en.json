@@ -79,6 +79,7 @@
   "preview.columns_cut": "Only the first %d columns are shown",
   "preview.doc": "Word 97–2003 document",
   "preview.doc_note": "Text only; open it in Word for the layout and pictures",
+  "preview.doc_open": "Open the file to read its text",
   "preview.excel": "Excel workbook",
   "preview.failed": "Cannot preview: %s",
   "preview.file": "File",
