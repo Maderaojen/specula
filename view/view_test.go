@@ -140,7 +140,7 @@ func TestMissingAsksToInstall(t *testing.T) {
 		for y, l := range strings.Split(ansi.Strip(m.View()), "\n") {
 			if before, _, ok := strings.Cut(l, label); ok {
 				_, cmd := m.Update(tea.MouseMsg{X: ansi.StringWidth(before) + 1, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
-				if label == "［ 安裝" && !strings.Contains(m.flash, "poppler-utils") {
+				if label == "［ 安裝" && !strings.Contains(m.flash, "[dry-run]") {
 					t.Error("clicking the button does not install")
 				}
 				return cmd
@@ -153,7 +153,7 @@ func TestMissingAsksToInstall(t *testing.T) {
 	if !closes(click("暫時不要")) {
 		t.Error("clicking not now does not go back")
 	}
-	if cmd := m.key(key(tea.KeyEnter)); closes(cmd) || !strings.Contains(m.flash, "poppler-utils") {
+	if cmd := m.key(key(tea.KeyEnter)); closes(cmd) || !strings.Contains(m.flash, "[dry-run]") {
 		t.Errorf("enter does not install: %q", m.flash)
 	}
 	m = open()

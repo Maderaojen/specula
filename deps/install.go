@@ -32,7 +32,8 @@ var managers = map[string][]manager{
 			"poppler-utils": "poppler", "ffmpeg": "ffmpeg", "libheif-examples": "libheif"}},
 	},
 	"windows": {
-		{"winget", []string{"winget", "install", "--exact", "--id"}, false, map[string]string{
+		// --source: otherwise winget first wants the terms of the Microsoft Store accepted.
+		{"winget", []string{"winget", "install", "--source", "winget", "--exact", "--id"}, false, map[string]string{
 			"poppler-utils": "oschwartz10612.Poppler", "ffmpeg": "Gyan.FFmpeg"}},
 	},
 }

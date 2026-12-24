@@ -109,7 +109,7 @@ func TestWingetScript(t *testing.T) {
 		cmd.Stdin = strings.NewReader("\n")
 		out, err := cmd.CombinedOutput()
 		want := map[string]string{"0": "DONE", "5": "FAILED 5"}[code]
-		for _, w := range []string{"it's on", "winget:install --exact --id Gyan.FFmpeg", want, "BACK"} {
+		for _, w := range []string{"it's on", "winget:install --source winget --exact --id Gyan.FFmpeg", want, "BACK"} {
 			if !strings.Contains(string(out), w) {
 				t.Errorf("%q is missing:\n%s", w, out)
 			}
