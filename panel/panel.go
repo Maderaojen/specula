@@ -78,7 +78,7 @@ func (p *page) wrap(s string) {
 	}
 	if ansi.StringWidth(s) > p.w {
 		s = ansi.Truncate(s, p.w*p.left(), "")
-		s = ansi.Hardwrap(s, p.w, true)
+		s = ansi.Wrap(s, p.w, "")
 	}
 	p.lines = append(p.lines, carryColour(strings.Split(s, "\n"))...)
 }
@@ -165,7 +165,20 @@ func reason(err error) string {
 	return msg.T("panel.cannot_read", clean(err.Error()))
 }
 
-func (p *page) facts(parts ...string) { p.cut(ui.Faint.Render(strings.Join(parts, " · "))) }
+// facts puts what is known on the line under the name, or on two or more in
+// a narrow panel that has the height for it.
+func (p *page) facts(parts ...string) {
+	line := parts[0]
+	for _, part := range parts[1:] {
+		if next := line + " · " + part; ansi.StringWidth(next) <= p.w || p.h < 8 {
+			line = next
+			continue
+		}
+		p.cut(ui.Faint.Render(line))
+		line = part
+	}
+	p.cut(ui.Faint.Render(line))
+}
 
 // --- files -------------------------------------------------------------------
 
@@ -181,7 +194,7 @@ func (p *page) open(path string, lines int) (preview.Result, error) {
 }
 
 func (p *page) file(path string, fi os.FileInfo) {
-	res, err := p.open(path, p.h)
+	res, err := p.open(path, p.left())
 	if err != nil {
 		p.wrap(ui.Warning.Render(reason(err)))
 		return

@@ -124,6 +124,17 @@ func TestTextWraps(t *testing.T) {
 	want(t, got, "notes.txt\nText (UTF-8) · 95 B", "\n\n"+strings.Repeat(strings.Repeat("裝潢", 5)+"\n", 3)+"end")
 }
 
+func TestWordsAndFactsBreakBetween(t *testing.T) {
+	p := put(t, t.TempDir(), "notes.txt", "Look at files in a terminal\n")
+	when := time.Date(2026, 1, 2, 3, 4, 0, 0, time.Local)
+	if err := os.Chtimes(p, when, when); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := render(t, p, 20, 20), "notes.txt\nText (UTF-8) · 28 B\n2026-01-02 03:04\n\nLook at files in a\nterminal"; got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestWrappedCodeKeepsItsColour(t *testing.T) {
 	p := put(t, t.TempDir(), "a.go", "package a\n\n// "+strings.Repeat("comment ", 20)+"\n")
 	lines, err := Render(context.Background(), p, 30, 20)
@@ -146,7 +157,7 @@ func TestWrappedCodeKeepsItsColour(t *testing.T) {
 
 func TestTableIsCutNotWrapped(t *testing.T) {
 	p := put(t, t.TempDir(), "a.csv", "name,about\nbolt,"+strings.Repeat("long ", 20)+"\nnut,x\n")
-	got := strings.Split(render(t, p, 24, 20), "\n")
+	got := strings.Split(render(t, p, 44, 20), "\n")
 	if len(got) != 7 || !strings.HasPrefix(got[6], "nut") || !strings.HasSuffix(got[5], "…") {
 		t.Errorf("table:\n%s", strings.Join(got, "\n"))
 	}
@@ -154,12 +165,12 @@ func TestTableIsCutNotWrapped(t *testing.T) {
 
 func TestPicture(t *testing.T) {
 	d := t.TempDir()
-	lines, err := Render(context.Background(), put(t, d, "wide.png", picture(t, 400, 200)), 40, 30)
+	lines, err := Render(context.Background(), put(t, d, "wide.png", picture(t, 400, 200)), 80, 30)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 2:1 at 40 cells wide is 20 pixels high: 10 rows under the 3-line head.
-	if len(lines) != 13 || strings.Count(lines[3], "▀") != 40 {
+	// 2:1 at 80 cells wide is 40 pixels high: 20 rows under the 3-line head.
+	if len(lines) != 23 || strings.Count(lines[3], "▀") != 80 {
 		t.Errorf("%d lines, first row %q", len(lines), lines[3])
 	}
 	want(t, ansi.Strip(lines[1]), "PNG picture · 400 × 200 · ")
@@ -253,7 +264,11 @@ func TestLinks(t *testing.T) {
 		}
 		return p
 	}
-	want(t, render(t, link("missing\x1b[31m", "broken"), 90, 9), "points to something that does not exist: missing�[31m")
+	target, shown := "missing\x1b[31m", "missing�[31m"
+	if runtime.GOOS == "windows" {
+		target, shown = "missing", "missing" // no control characters in paths
+	}
+	want(t, render(t, link(target, "broken"), 90, 9), "points to something that does not exist: "+shown)
 	want(t, render(t, link("real", "todir"), 60, 9), "1 file", "a.txt")
 	want(t, render(t, link(filepath.Join("real", "a.txt"), "tofile"), 60, 9), "hello")
 	want(t, render(t, d, 60, 12), "2 folders", "todir/ →", "broken →")
@@ -268,9 +283,8 @@ func TestControlCharacters(t *testing.T) {
 	}
 	put(t, d, "x/n\x1b[31m\nb", "")
 	put(t, d, "x/README", evil)
-	p := put(t, d, "bad\x9b\xff.txt", "hi") // not UTF-8
-	if runtime.GOOS != "darwin" {
-		want(t, render(t, p, 60, 9), "bad��.txt")
+	if runtime.GOOS != "darwin" { // which only takes UTF-8 names
+		want(t, render(t, put(t, d, "bad\x9b\xff.txt", "hi"), 60, 9), "bad��.txt")
 	}
 	want(t, render(t, filepath.Join(d, "x"), 60, 20), "n�[31m�b", "ok�]0;title")
 	render(t, d, 60, 20)
