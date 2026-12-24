@@ -203,8 +203,36 @@ func expandTabs(s string, w int) string {
 	return b.String()
 }
 
+// maxIndented is the most JSON may grow to when it is indented.
+const maxIndented = 32 << 20
+
+// indentedSize is about how long valid JSON gets with every value on a line
+// of its own. Deep inside other values, that is mostly spaces.
+func indentedSize(s string) int {
+	size, depth := len(s), 0
+	quoted := false
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case quoted && c == '\\':
+			i++
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '{' || c == '[':
+			depth++
+			size += 1 + 2*depth
+		case c == '}' || c == ']':
+			depth--
+			size += 1 + 2*depth
+		case c == ',':
+			size += 1 + 2*depth
+		}
+	}
+	return size
+}
+
 func prettyJSON(s string) string {
-	if strings.Count(s, "\n") > 2 || !json.Valid([]byte(s)) {
+	if strings.Count(s, "\n") > 2 || !json.Valid([]byte(s)) || indentedSize(s) > maxIndented {
 		return s
 	}
 	var out bytes.Buffer

@@ -105,3 +105,9 @@ func TestManySlides(t *testing.T) {
 	}
 	bounded(t, "slides.pptx", zipOf(t, slides), 400)
 }
+
+// Indenting puts every number on a line of its own, far to the right.
+func TestDeepJSON(t *testing.T) {
+	const deep = 9000
+	bounded(t, "deep.json", []byte(strings.Repeat("[", deep)+strings.Repeat("1,", 1<<19)+"1"+strings.Repeat("]", deep)), 400)
+}
